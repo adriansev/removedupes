@@ -138,6 +138,7 @@ RemoveDupes.Removal.arrangeMessagesByFolder = function (messageSetsHashMap, have
         messageHeader = MailServices.messageServiceFromURI(messageUri).messageURIToMsgHdr(messageUri);
       }
 
+      folderUri = messageHeader.folder.URI;
       let folderEntry = messagesByFolder[folderUri];
       if (!folderEntry) {
         folderEntry = {
