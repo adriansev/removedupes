@@ -142,7 +142,8 @@ RemoveDupes.MessengerOverlay.addSearchFolders = function (folder, searchData) {
   if (folder.URI.substring(0, 7) == 'imap://') {
     let listener = new RemoveDupes.UpdateFolderDoneListener(folder, searchData);
     try {
-      MailServices.imap.liteSelectFolder(folder, listener, msgWindow);
+      MailServices.imap.liteSelectFolder(folder, listener,
+        RemoveDupes.hasMsgWindow ? RemoveDupes.MessengerOverlay.getMsgWindow() : true);
       // no traversal of children - the listener will take care of that in due time
     } catch (ex) {
       searchData.numFoldersRemainingToTraverse--;
@@ -159,7 +160,11 @@ RemoveDupes.MessengerOverlay.addSearchFolders = function (folder, searchData) {
       // ok, let's go the reparse route then - at the price of asynchronicity
       let listener = new RemoveDupes.UpdateFolderDoneListener(folder, searchData);
       try {
-        folder.parseFolder(msgWindow, listener);
+        if (RemoveDupes.hasMsgWindow) {
+          folder.parseFolder(RemoveDupes.MessengerOverlay.getMsgWindow(), listener);
+        } else {
+          folder.parseFolder(listener);
+        }
       } catch (parseEx) {
         searchData.numFoldersRemainingToTraverse--;
       }
@@ -656,7 +661,11 @@ RemoveDupes.MessengerOverlay.messageBodyFromURI = function (msgURI) {
   let ScriptInputStream = ScriptInput.QueryInterface(Ci.nsIScriptableInputStream);
   ScriptInputStream.init(consumer);
   try {
-    MsgService.streamMessage(msgURI, MsgStream, msgWindow, null, false, null);
+    if (RemoveDupes.hasMsgWindow) {
+      MsgService.streamMessage(msgURI, MsgStream, RemoveDupes.MessengerOverlay.getMsgWindow(), null, false, null);
+    } else {
+      MsgService.streamMessage(msgURI, MsgStream, null, false, null);
+    }
   } catch (ex) {
     return null;
   }
@@ -751,7 +760,7 @@ RemoveDupes.MessengerOverlay.reviewAndRemoveDupes = function (searchData) {
       new Set([...searchData.originalsFolders].map((folder) => folder.URI)) : null;
     // open up a dialog in which the user sees all dupes we've found, and can decide which to delete
     window.openDialog(dialogURI, "removedupes", "chrome, resizable=yes",
-      msgWindow, searchData.useCriteria,
+      RemoveDupes.MessengerOverlay.getMsgWindow(), searchData.useCriteria,
       searchData.dupeSets, searchData.originalsFolderUris,
       searchData.allowMD5IDSubstitutes);
   } else {
@@ -762,7 +771,7 @@ RemoveDupes.MessengerOverlay.reviewAndRemoveDupes = function (searchData) {
     const DontHaveMessageRecords = false;
     let action = RemoveDupes.Prefs.get('default_action', null);
     if (action == 'delete_permanently') {
-      RemoveDupes.Removal.deleteMessages(window, msgWindow, searchData.dupeSets, DontHaveMessageRecords);
+      RemoveDupes.Removal.deleteMessages(window, this.getMsgWindow(), searchData.dupeSets, DontHaveMessageRecords);
     } else {
       let targetFolderURI = RemoveDupes.Prefs.get('default_target_folder', null);
       let targetFolder = (targetFolderURI ? MailUtils.getExistingFolder(targetFolderURI) : null) ??
@@ -781,11 +790,20 @@ RemoveDupes.MessengerOverlay.reviewAndRemoveDupes = function (searchData) {
       // without user confirmation or review; we're keeping the first dupe
       // in every sequence of dupes and deleting the rest
       RemoveDupes.Removal.moveMessages(
-        window, msgWindow, searchData.dupeSets,
+        window, this.getMsgWindow(), searchData.dupeSets,
         targetFolder, DontHaveMessageRecords);
     } // delete permanently?
   } // use the dialog?
   searchData = null;
+};
+
+// Older Thunderbird exposes an nsIMsgWindow as the `msgWindow` window global;
+// newer Thunderbird removed it. Return it where it still exists, else null -
+// on newer TB callers pass the boolean `interactive` flag instead (see
+// RemoveDupes.hasMsgWindow). Property access (not a bare global) avoids a
+// ReferenceError where the global is gone.
+RemoveDupes.MessengerOverlay.getMsgWindow = function () {
+  return window.msgWindow ?? window.top?.msgWindow ?? null;
 };
 
 RemoveDupes.MessengerOverlay.toggleDupeSearchCriterion = function (ev, criterion) {

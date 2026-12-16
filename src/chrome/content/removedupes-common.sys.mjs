@@ -76,10 +76,17 @@ ChromeUtils.defineLazyGetter(RemoveDupes, 'Prefs', () => {
 
 //---------------------------------------------------------
 
+// Thunderbird removed the nsIMsgWindow interface - and with it the `msgWindow`
+// window global and the nsIMsgWindow parameter of copyMessages, deleteMessages,
+// liteSelectFolder, parseFolder and streamMessage, replaced by a boolean
+// `interactive` flag (or dropped). Detect which API shape this Thunderbird has
+// so callers pass a msgWindow on older TB and the boolean on newer TB.
+RemoveDupes.hasMsgWindow = (() => { try { return !!Ci.nsIMsgWindow; } catch (ex) { return false; } })();
+
 RemoveDupes.StatusBar = {};
 
 RemoveDupes.StatusBar.statusFeedback = function (window_) {
-  return window_.MsgStatusFeedback ?? window_.statusFeedback ?? window_.MessageStatusFeedback;
+  return window_?.MsgStatusFeedback ?? window_?.statusFeedback ?? window_?.MessageStatusFeedback;
 };
 
 RemoveDupes.StatusBar.showProgress = function (window_, progressFraction) {
@@ -183,7 +190,8 @@ RemoveDupes.Removal.moveMessagesFromFolder = function (msgWindow, sourceFolder, 
     [removalMessageHdrs.length, sourceFolder.abbreviatedName, targetFolder.abbreviatedName]);
   return MailServices.copy.copyMessages(
     sourceFolder, removalMessageHdrs, targetFolder,
-    MovingNotCopying, NoListener, msgWindow, AllowUndo);
+    MovingNotCopying, NoListener,
+    RemoveDupes.hasMsgWindow ? msgWindow : true, AllowUndo);
 };
 
 RemoveDupes.Removal.deleteMessagesFromFolder = function (appWindow, msgWindow, removalMessageHdrs, folder, folderUri) {
@@ -195,7 +203,7 @@ RemoveDupes.Removal.deleteMessagesFromFolder = function (appWindow, msgWindow, r
     const DeleteStorage = true;
     const NoListener = null;
     const AllowUndo = true; // does this really work? I doubt it...
-    folder.deleteMessages(removalMessageHdrs, msgWindow,
+    folder.deleteMessages(removalMessageHdrs, RemoveDupes.hasMsgWindow ? msgWindow : true,
       DeletePermanently, DeleteStorage, NoListener, AllowUndo);
     return true;
   } catch (ex) {
